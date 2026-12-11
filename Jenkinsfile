@@ -1,13 +1,22 @@
 pipeline {
     agent { label 'linux' }
     tools {
-        nodejs '24'
+        // Node 22 is the current LTS
+        nodejs '22'
+    }
+
+    options {
+        // Stop a hung install from holding an executor
+        timeout(time: 15, unit: 'MINUTES')
+        // Same retention as the Unity Jenkinsfiles
+        buildDiscarder(logRotator(numToKeepStr: '25', artifactNumToKeepStr: '1'))
     }
 
     environment {
         // Create React App 4 uses webpack 4, whose MD4 hashing needs the legacy OpenSSL provider on Node 17+
         NODE_OPTIONS = '--openssl-legacy-provider'
-        COREPACK_ENABLE_DOWNLOAD_PROMPT = '0'
+        // yarn.lock is a v1 lock file, so use Yarn classic
+        YARN_VERSION = '1.22.22'
     }
 
     stages {
@@ -18,11 +27,12 @@ pipeline {
         }
         stage("Install dependencies"){
             steps {
-                // Yarn is not on the agents, so get Yarn 1 through Corepack into the workspace
+                // Yarn is not on the agents, so install a pinned Yarn into the workspace with npm.
+                // This does not use Corepack, which newer Node versions no longer ship.
                 sh '''
-                    mkdir -p "$WORKSPACE/.corepack"
-                    corepack enable --install-directory "$WORKSPACE/.corepack"
-                    export PATH="$WORKSPACE/.corepack:$PATH"
+                    npm install --prefix "$WORKSPACE/.yarn-cli" --no-save --no-audit --no-fund "yarn@$YARN_VERSION"
+                    export PATH="$WORKSPACE/.yarn-cli/node_modules/.bin:$PATH"
+                    yarn --version
                     yarn install --frozen-lockfile
                 '''
             }
@@ -30,7 +40,7 @@ pipeline {
         stage("Build"){
             steps {
                 sh '''
-                    export PATH="$WORKSPACE/.corepack:$PATH"
+                    export PATH="$WORKSPACE/.yarn-cli/node_modules/.bin:$PATH"
                     yarn build
                 '''
             }
